@@ -1,0 +1,4 @@
+# Versions the published results were produced with (Python 3.12).
+torch==2.15.0
+transformers==5.24.1
+pyppmd==1.3.1

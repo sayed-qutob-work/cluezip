@@ -1,0 +1,129 @@
+{
+ "model": "openai-community/gpt2",
+ "params": 124439808,
+ "tokens": 3000,
+ "bytes": 13163,
+ "dict": 46731,
+ "oov": 7,
+ "tf_seconds": 405.9,
+ "baselines_bits": {
+  "raw": 105304,
+  "gzip-9": 41992,
+  "bzip2-9": 37344,
+  "xz-9e": 41376
+ },
+ "lm_arith_bits": 14762,
+ "per_n": {
+  "6": {
+   "lm_top1": 0.8216666666666667,
+   "uni_top1": 0.41133333333333333,
+   "lm_lossless_bits": 23163,
+   "lm_errors": 535,
+   "uni_lossless_bits": 32877,
+   "uni_errors": 1766
+  },
+  "7": {
+   "lm_top1": 0.8696666666666667,
+   "uni_top1": 0.49866666666666665,
+   "lm_lossless_bits": 25075,
+   "lm_errors": 391,
+   "uni_lossless_bits": 33257,
+   "uni_errors": 1504
+  },
+  "8": {
+   "lm_top1": 0.9153333333333333,
+   "uni_top1": 0.6236666666666667,
+   "lm_lossless_bits": 26967,
+   "lm_errors": 254,
+   "uni_lossless_bits": 33531,
+   "uni_errors": 1129
+  },
+  "9": {
+   "lm_top1": 0.9406666666666667,
+   "uni_top1": 0.6976666666666667,
+   "lm_lossless_bits": 29297,
+   "lm_errors": 178,
+   "uni_lossless_bits": 34653,
+   "uni_errors": 907
+  },
+  "10": {
+   "lm_top1": 0.963,
+   "uni_top1": 0.7793333333333333,
+   "lm_lossless_bits": 31703,
+   "lm_errors": 111,
+   "uni_lossless_bits": 35859,
+   "uni_errors": 662
+  },
+  "11": {
+   "lm_top1": 0.977,
+   "uni_top1": 0.8483333333333334,
+   "lm_lossless_bits": 34299,
+   "lm_errors": 69,
+   "uni_lossless_bits": 37347,
+   "uni_errors": 455
+  },
+  "12": {
+   "lm_top1": 0.9816666666666667,
+   "uni_top1": 0.889,
+   "lm_lossless_bits": 37145,
+   "lm_errors": 55,
+   "uni_lossless_bits": 39435,
+   "uni_errors": 333
+  },
+  "13": {
+   "lm_top1": 0.987,
+   "uni_top1": 0.92,
+   "lm_lossless_bits": 39945,
+   "lm_errors": 39,
+   "uni_lossless_bits": 41699,
+   "uni_errors": 240
+  },
+  "14": {
+   "lm_top1": 0.991,
+   "uni_top1": 0.959,
+   "lm_lossless_bits": 42805,
+   "lm_errors": 27,
+   "uni_lossless_bits": 43795,
+   "uni_errors": 123
+  },
+  "15": {
+   "lm_top1": 0.9933333333333333,
+   "uni_top1": 0.9753333333333334,
+   "lm_lossless_bits": 45695,
+   "lm_errors": 20,
+   "uni_lossless_bits": 46327,
+   "uni_errors": 74
+  },
+  "16": {
+   "lm_top1": 0.9946666666666667,
+   "uni_top1": 0.986,
+   "lm_lossless_bits": 48645,
+   "lm_errors": 16,
+   "uni_lossless_bits": 48999,
+   "uni_errors": 42
+  }
+ },
+ "beam": {
+  "8": {
+   "tokens": 1500,
+   "beam": 4,
+   "accuracy": 0.9246666666666666,
+   "seconds": 208.8,
+   "sample": "[to|chapter] [occur|i] down the rabbit - hole [view|alice] was [created|beginning] to get very [ill|tired] of sitting by her sister on the bank , and of having nothing to do : once or twice she [took|had] [off|peeped] into the [sunlight|book] her sister was reading , but it had no pictures or [clothes|conversations] in it , and what is the use of a book , [on|thought] [view|alice] without pictures or [papers|conversation] ? so she was [puzzled|considering] in her own mind as well as she could , for the hot day made her feel very sleepy and stupid , whether the pleasure of making a [corpse|daisy] [stay|-] [still|chain] would be worth the trouble of getting up and [reaching|picking] the [tower|daisies] , when suddenly a white rabbit with pink eyes [drew|ran] close by her . there was nothing so very [naughty|remarkable] in that ; nor did [mistress|alice] think it so very much out of"
+  },
+  "10": {
+   "tokens": 1500,
+   "beam": 4,
+   "accuracy": 0.9706666666666667,
+   "seconds": 71.5,
+   "sample": "[ya|chapter] i down the rabbit - hole [yah|alice] was beginning to get very tired of sitting by her sister on the bank , and of having nothing to do : once or twice she had peeped into the book her sister was reading , but it had no pictures or conversations in it , and what is the use of a book , thought [yah|alice] without pictures or conversation ? so she was considering in her own mind as well as she could , for the hot day made her feel very sleepy and stupid , whether the pleasure of making a daisy - chain would be worth the trouble of getting up and picking the daisies , when suddenly a white rabbit with pink eyes ran close by her . there was nothing so very remarkable in that ; nor did [yah|alice] think it so very much out of"
+  },
+  "12": {
+   "tokens": 1500,
+   "beam": 4,
+   "accuracy": 0.9786666666666667,
+   "seconds": 54.2,
+   "sample": "chapter i down the rabbit - hole [track|alice] was beginning to get very tired of sitting by her sister on the bank , and of having nothing to do : once or twice she had peeped into the book her sister was reading , but it had no pictures or conversations in it , and what is the use of a book , thought [track|alice] without pictures or conversation ? so she was considering in her own mind as well as she could , for the hot day made her feel very sleepy and stupid , whether the pleasure of making a daisy - chain would be worth the trouble of getting up and picking the daisies , when suddenly a white rabbit with pink eyes ran close by her . there was nothing so very remarkable in that ; nor did [track|alice] think it so very much out of"
+  }
+ }
+}

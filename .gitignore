@@ -1,0 +1,13 @@
+.venv/
+__pycache__/
+*.pyc
+
+# Downloaded by get_data.sh, not redistributed here.
+data/
+
+# Logs can hold local paths; the JSON files hold the results.
+*.log
+
+# Large raw data (bits_table.py) and smoke tests.
+results/bits_*.json
+results/smoke.json
