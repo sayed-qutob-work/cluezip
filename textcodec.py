@@ -351,12 +351,21 @@ def starts_sentence(doc, i):
     return j < 0 or doc.toks[j] in ".!?:"
 
 
-def shapes(doc, dic, names=False):
+def names_mode(names):
+    """None (all words hashed), "first" or "all"; True means "first"."""
+    return "first" if names is True else names or None
+
+
+def shapes(doc, dic, names=None):
     """The layer-A symbol of every token: (gap class, kind).
     A word's kind is its case plus '*' (not in the dictionary: spelled out)
-    or, with names=True, '!' (sent in full as its dictionary index: the
-    first time a Capitalized word appears where a sentence doesn't start,
-    which is usually a name). Other words are hashed."""
+    or '!' (a name, sent in full). A name is a Capitalized word that appears
+    where a sentence doesn't start. names="first": only its first appearance
+    is sent in full (as its dictionary index), later ones are hashed.
+    names="all": every later Capitalized appearance is sent too, even at a
+    sentence start, as an index into the list of names so far (code_words).
+    Other words are hashed."""
+    names = names_mode(names)
     known, named, out = set(), set(), []
     for i, (g, t) in enumerate(zip(doc.gaps, doc.toks)):
         if is_word(t):
@@ -366,8 +375,12 @@ def shapes(doc, dic, names=False):
             if w not in dic and w not in known:
                 known.add(w)
                 mark = "*"
-            elif (names and case == "c" and w in dic and w not in named
-                  and not starts_sentence(doc, i)):
+            elif names == "first" and (case == "c" and w in dic and w not in named
+                                       and not starts_sentence(doc, i)):
+                named.add(w)
+                mark = "!"
+            elif names == "all" and case == "c" and len(t) > 1 and (
+                    w in named or not starts_sentence(doc, i)):
                 named.add(w)
                 mark = "!"
             kind = case + mark
@@ -447,17 +460,44 @@ class Speller:
             p2, p1, i = p1, c, i + 1
 
 
-def code_words(ac, A, dic, fn, words=None):
+class NameList:
+    """names="all": a name is coded as its place in the list of names so
+    far, by how often each has come up (PPM method C); a new name is an
+    escape plus its dictionary index. No model, just counts."""
+
+    def __init__(self):
+        self.names, self.count, self.at = [], [], {}
+
+    def code(self, ac, w, dic):
+        j = None if w is None else self.at.get(w, len(self.names))
+        if self.names:
+            j = ac.symbol(self.count + [len(self.names)], j, "names")
+        else:
+            j = 0
+        if j < len(self.names):
+            self.count[j] += 1
+            return self.names[j]
+        w = dic.words[ac.uniform(None if w is None else dic.rank[w], len(dic.words), "names")]
+        self.at[w] = len(self.names)
+        self.names.append(w)
+        self.count.append(1)
+        return w
+
+
+def code_words(ac, A, dic, fn, words=None, names=None):
     """Layer W. OOV words are spelled and added to `dic`; words marked '!'
-    are sent as their dictionary index; every other word goes to
+    are sent in full (see shapes); every other word goes to
     fn(ac, k, i, word, dic) -> word (word is None when decoding), where k
     counts words and i is the token index."""
     sp, out = Speller(), []
+    nl = NameList() if names_mode(names) == "all" else None
     for k, i in enumerate(word_positions(A)):
         w = None if ac.decoding else words[k]
         if A[i][1].endswith("*"):
             w = sp.code(ac, w)
             dic.add(w)
+        elif A[i][1].endswith("!") and nl:
+            w = nl.code(ac, w, dic)
         elif A[i][1].endswith("!"):
             w = dic.words[ac.uniform(None if w is None else dic.rank[w], len(dic.words), "names")]
         else:
@@ -600,24 +640,25 @@ def code_header(ac, doc=None):
     return bool(crlf), width, N
 
 
-def encode(data, dic, coder, names=False):
-    """Returns (bytes, cost per layer in bits, doc, A)."""
+def encode(data, dic, coder, names=None):
+    """Returns (bytes, cost per layer in bits, doc, A). `names` (None,
+    "first", "all") is agreed out of band, like the dictionary."""
     doc = split(data)
     ac = Encoder()
     code_header(ac, doc)
     A = shapes(doc, dic, names)
     code_shapes(ac, A, len(A))
     words = [doc.toks[i].lower() for i in word_positions(A)]
-    code_words(ac, A, dic.copy(), coder, words)
+    code_words(ac, A, dic.copy(), coder, words, names)
     code_layout(ac, doc.toks, A, doc.width, doc.gaps, doc.final)
     return ac.finish(), ac.cost, doc, A
 
 
-def decode(blob, dic, coder):
+def decode(blob, dic, coder, names=None):
     ac = Decoder(blob)
     crlf, width, N = code_header(ac)
     A = code_shapes(ac, None, N)
-    words = iter(code_words(ac, A, dic.copy(), coder))
+    words = iter(code_words(ac, A, dic.copy(), coder, None, names))
     toks = [a[1][1:] if a[1][0] == "=" else apply_case(next(words), a[1][0])
             for a in A]
     gaps, final, toks = code_layout(ac, toks, A, width)
@@ -632,8 +673,8 @@ def main():
     ap.add_argument("--dict", required=True)
     ap.add_argument("--dict-size", type=int, default=50000)
     ap.add_argument("--ns", default="8,10,12")
-    ap.add_argument("--names", action="store_true",
-                    help="send each name's first appearance in full")
+    ap.add_argument("--names", choices=["first", "all"], default=None,
+                    help="send names in full: their first appearance, or every one")
     a = ap.parse_args()
     base = Dictionary(load_words(a.dict, a.dict_size))
     for path in a.files:
@@ -645,7 +686,7 @@ def main():
                            lambda n=n: HashCoder(n, freq_rank, freq_pick)))
         for label, make in coders:
             blob, cost, doc, A = encode(data, base, make(), a.names)
-            back = decode(blob, base, make())
+            back = decode(blob, base, make(), a.names)
             assert back == data, f"round trip failed: {label}"
             nw = len(word_positions(A))
             oov = sum(1 for i in word_positions(A) if A[i][1].endswith("*"))

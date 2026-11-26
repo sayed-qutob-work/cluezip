@@ -50,12 +50,12 @@ def tz(x):
 
 
 class Book:
-    def __init__(self, path, dict_path, dict_size, nbytes=None, names=False):
+    def __init__(self, path, dict_path, dict_size, nbytes=None, names=None):
         self.name = os.path.basename(path).split(".")[0]
         self.data = open(path, "rb").read()[:nbytes]
         self.doc = tc.split(self.data)
         self.base = tc.Dictionary(tc.load_words(dict_path, dict_size))
-        self.names = names
+        self.names = tc.names_mode(names)
         self.A = tc.shapes(self.doc, self.base, names)
         self.pos = tc.word_positions(self.A)
         self.words = [self.doc.toks[i].lower() for i in self.pos]
@@ -239,7 +239,7 @@ def classic_bits(data):
 def side_costs(bk):
     """Layer sizes from a real round trip with the model-free index coder."""
     blob, cost, _, _ = tc.encode(bk.data, bk.base, tc.plain_coder, bk.names)
-    assert tc.decode(blob, bk.base, tc.plain_coder) == bk.data, "round trip failed"
+    assert tc.decode(blob, bk.base, tc.plain_coder, bk.names) == bk.data, "round trip failed"
     return 8 * len(blob), {k: round(v) for k, v in cost.items()}
 
 
@@ -260,8 +260,9 @@ def main():
     ap.add_argument("--ctx-max", type=int, default=1024)
     ap.add_argument("--bytes", type=int, default=None, help="use only the first N bytes")
     ap.add_argument("--no-forced", action="store_true")
-    ap.add_argument("--names", action="store_true",
-                    help="send each name's first appearance in full (see textcodec.shapes)")
+    ap.add_argument("--names", nargs="?", const="first", choices=["first", "all"], default=None,
+                    help="send names in full: their first appearance (the default), or every "
+                         "appearance (see textcodec.shapes)")
     ap.add_argument("--device", default="cuda")
     ap.add_argument("--budget-mb", type=int, default=None,
                     help="GPU memory for one batch of candidate scoring (default: 40%% of free, up to 1.2 GB)")
@@ -275,7 +276,7 @@ def main():
     lm = LM(a.model, device=a.device, ctx_keep=a.ctx_keep, ctx_max=a.ctx_max,
             budget=a.budget_mb and a.budget_mb * 1e6)
     res = {"text": a.text, "name": bk.name, "bytes": len(bk.data), "tokens": len(bk.A),
-           "words": nw, "spelled": noov, "names": a.names, "sent_full": nfull,
+           "words": nw, "spelled": noov, "names": bk.names, "sent_full": nfull,
            "dict": len(bk.base.words),
            "model": a.model, "params": lm.params, "ctx": [lm.ctx_keep, lm.ctx_max],
            "nmin": a.nmin, "classic_bits": classic_bits(bk.data)}

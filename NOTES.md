@@ -300,16 +300,20 @@ the two decoders differ slightly: about ±0.1 point of the difference is noise.)
 Bathsheba is still wrong 459 times, Oak 328, Boldwood 325, Troy 258.
 
 The reason is the model's window (512-1,024 tokens, about 700-800 words).
-Later uses of the 553 names, grouped by how many words back the name last
-appeared correctly in the receiver's own text:
+Later Capitalized uses of the 553 words sent in full, grouped by how many
+words back the name last appeared correctly in the receiver's own text:
 
 | words since the name was last right | later uses | wrong |
 |---|---|---|
-| under 100 | 43,675 | 116 (0.3%) |
-| 100-400 | 13,760 | 130 (0.9%) |
-| 400-800 | 4,059 | 115 (2.8%) |
-| 800-3,000 | 4,302 | 466 (10.8%) |
-| over 3,000 | 3,555 | 1,531 (43.1%) |
+| under 100 | 5,326 | 24 (0.5%) |
+| 100-400 | 2,199 | 28 (1.3%) |
+| 400-800 | 640 | 50 (7.8%) |
+| 800-3,000 | 995 | 343 (34.5%) |
+| over 3,000 | 1,777 | 1,344 (75.6%) |
+
+(Corrected Nov 26: the first version of this table counted every later use
+of those words, lowercase too, so common words the rule caught by mistake
+("The", "She") filled the short-distance rows.)
 
 So the model copies a name well while it can see it. When a character comes
 back after a few chapters away, the name is outside the window. The model
@@ -349,8 +353,8 @@ rounding noise. Re-running the same decoder gives exactly the same result
   words at 7 bits (729 vs 711 right); at 10 bits nothing changed. Over a
   whole book this averages out to about ±0.1 point (see "Names sent in full").
 - **The receiver remembers only its window.** On book1 a name is copied
-  right 99%+ of the time while it was last seen within 400 words, and wrong
-  43% of the time once it is more than 3,000 words back.
+  right about 99% of the time while it was last seen within 400 words, and
+  is wrong 76% of the time once it is more than 3,000 words back.
 
 ### Parked (not in the plan)
 
@@ -364,6 +368,216 @@ rounding noise. Re-running the same decoder gives exactly the same result
   2,813 spelled words); the view could join them. The rest are words the
   subtitle dictionary lacks ("diverging", "endeavoured"): a dictionary from
   books would spell far fewer.
+
+## Day 2 (Thu Nov 26): names every time, and the feedback protocol
+
+### Names sent in full every time (replaces the cast list)
+
+A repeated name costs less to send than to hash. Kept in an adaptive name
+list (PPM-C-style escape for a new name, then its dictionary index), a repeat
+costs about 6 bits on Alice, below a 10-bit hash, and it can't be wrong. So
+`--names all` sends every Capitalized word (longer than one letter) in full
+when it is already on the list or doesn't start a sentence. The mode is
+agreed out of band, like the dictionary. Round trips are byte-exact on all
+five texts in every mode.
+
+Hash-only, SmolLM2-135M, 10 bits:
+
+| text | plain | names first time only | names every time |
+|---|---|---|---|
+| alice29 | 41,907 B, 633 wrong | 42,118 B, 536 wrong | **41,368 B, 483 wrong** |
+| book1 | 218,033 B, 91.85% right | 218,718 B, 92.03% | **216,374 B, 93.81%** |
+| plrabn12 | 129,684 B | | 129,520 B |
+| asyoulik | 36,850 B | | 36,872 B |
+| lcet10 | 96,611 B | | 96,755 B |
+
+- On book1 no names are left among the top errors (first time only:
+  boldwood→johnny ×173, oak→tanner ×147, ...; every time: shepherd→matey
+  ×21, forth→in ×14). That fixes the window problem with no cast list.
+- More words go in full, so fewer are hashed: compare sizes, not only the
+  share of words right. On the play and the essay (asyoulik, lcet10), it
+  costs about 0.1%.
+- From here on, every run uses `--names all`.
+
+### Step 2: measuring before building
+
+`feedback.py --measure` runs one beam pass over the file with no feedback and
+logs, for every word, the receiver's **margin**: how far its pick beat the
+best other candidate from the same beam row, in nats. `feedback_estimate.py`
+and the lab scripts then price each protocol on paper from that pass and the
+forced pass (the true word's rank in its bucket, given the true text). This
+was the first time the plan-first rule ran end to end; it took seconds of CPU
+per question.
+
+Whole alice29, SmolLM2-135M, names every time, beam 4:
+
+| bits | wrong | least-sure 5 / 10 / 20% of words hold | wrong but rank 1 given the true text |
+|---|---|---|---|
+| 6 | 4,280 of 24,663 (17.4%) | 13 / 27 / 49% of the errors | 49% |
+| 8 | 1,389 (5.6%) | 29 / 48 / 71% | 42% |
+
+- **At 6 bits the receiver can't tell which of its words are wrong.** Its
+  least-sure fifth holds only half of its errors.
+- **About half the errors are context errors.** The model would get them
+  right if the words before them were right, so fixing one word repairs the
+  next. Errors come in short runs (1.3-1.7 words).
+- **Trying the receiver's second guesses against the tag is dead.** The true
+  word is the runner-up (in the true context) for only 14-18% of the wrong
+  words. Swapping up to 3 of the 24 least-sure words fixes at most 9% of
+  failed 32-word blocks.
+
+**Design 1, "ask" (the sprint plan's design).** The receiver asks for its
+least-sure words, twice as many each round; each asked word gets one more
+hash bit. Each 32-word block's check tag goes either forward (24 bits per
+block) or backward: the receiver sends the tag, and the sender replies with
+1 bit. On paper (forward bits, best to worst case; PPMd 38,627 B):
+
+| bits | block | sender's bits | vs PPMd | receiver's bits | round trips / block |
+|---|---|---|---|---|---|
+| 6 | 32 | 32.5 - 39.7 KB | -16% to +3% | 21.8 KB | 6.0 |
+| 8 | 32 | 36.7 - 38.9 KB | -5% to +1% | 12.3 KB | 3.0 |
+
+The spread comes from words asked that were already right. A smoke test on
+3 KB (8 bits) landed at the bad end: 657 of 735 answer bits went to words
+that were already right. One confidently wrong word keeps its block going
+through 9-11 rounds, with every word getting a bit in each.
+
+**Design 2, "mask" (new).** Instead, the receiver sends back its guess for
+each open word as 12 check bits (the guess's next hash bits), plus its margin
+class (20 classes). The sender, still with no model, codes which guesses are
+wrong, using adaptive counts per class. Both ends learn the same counts.
+Words confirmed right are fixed. A wrong guess is ruled out, and the receiver
+decodes the block again with the true text around it. From a word's second
+wrong guess on, the sender adds one more hash bit, so long searches end
+quickly. A tag of the receiver's best row, plus a 1-bit ACK, ends each block
+and catches false "right"s (expected well under 1 word per book). On paper,
+whole alice29 (`lab/mask_estimate.py`):
+
+| bits | mask | corrections | sender's bits | vs PPMd | receiver's bits |
+|---|---|---|---|---|---|
+| 6 | 1,699 B | 1,435 B | 32.2 KB | -17% | ~40 KB + tags |
+| 8 | 760 B | 467 B | 36.4 KB | -6% | ~40 KB + tags |
+
+So it reaches design 1's best case in about 2 round trips for most blocks,
+paid for with a larger back channel (12 check bits + a class for every word).
+On the same 3 KB smoke test the feedback cost 289 bits forward (36 B),
+against about 770 bits (96 B) for design 1. Both came out byte-exact.
+
+**Confirmed on the GPU**: the first 40,000 B of alice29 (7,120 words, 6,787
+hashed), 6 bits, 32-word blocks, both byte-exact. On this slice the side
+channel is 2,784 B and the hash 5,090 B. PPMd on the slice is 12,072 B (a
+short file gives PPM less to learn from: 2.41 bits/byte against 2.03 on the
+whole book).
+
+| design | feedback forward | total forward | vs PPMd | back | round trips / block | paper said |
+|---|---|---|---|---|---|---|
+| 1, ask | 1,996 B | 9,870 B | -18% | 5,119 B | 4.5 (up to 13) | answers 705 - 2,656 B |
+| 2, mask | 697 B | **8,570 B** | **-29%** | 19,400 B | 2.7 (up to 10) | mask + corrections 806 B |
+
+- Design 1 landed in the worse half of its range: 12,956 of its 14,746
+  answer bits went to words that were already right.
+- Design 2 did better than its paper estimate. The estimate took its errors
+  from a single pass over the whole file, where errors carry from one block
+  into the next. In the protocol, every block starts from the true text.
+- Design 2's feedback, forward: mask 513 B, flags 83 B, extra hash bits
+  100 B. 1,702 wrong guesses were ruled out. No false "right"s and no
+  false accepts.
+- Design 2's back channel: 15.1 KB of check bits and tags, plus 4.3 KB of
+  margin classes. Back bits are the price of the forward saving.
+
+**Whole alice29, design 2, 6 bits: 31,819 B lossless (1.674 bits/byte),
+-17.6% vs PPMd, with a sender that runs no model.** Byte-exact. Feedback
+forward 2,782 B (mask 2,027, flags 313, extra hash bits 442), against 3,134 B
+on paper. Back 73,350 B: tags and check bits 57.3 KB, margin classes 16.0 KB.
+2.84 round trips per 32-word block on average: 100 blocks needed none, 129
+needed one, and 10 needed 9-10. 7,131 wrong guesses were ruled out, with no
+false "right"s and no false accepts. It took 40 minutes, sharing the GPU.
+
+| method (alice29, 152,089 B) | size | bits/byte |
+|---|---|---|
+| gzip -9 | 54,170 B | 2.849 |
+| xz -9e | 48,528 B | 2.553 |
+| bzip2 -9 | 43,202 B | 2.272 |
+| PPMd (order 8) | 38,627 B | 2.032 |
+| hash-only 10 bits, lossy (98.0% right), no feedback | 41,368 B | 2.176 |
+| hash-only 6 bits + feedback (design 2), lossless | 31,819 B | 1.674 |
+| hash-only 5 bits + feedback (design 2), lossless | 30,466 B | 1.603 |
+| **hash-only 4 bits + feedback (design 2), lossless** | **29,578 B** | **1.556** |
+| SmolLM2-135M at both ends | 17,568 B | 0.924 |
+
+The whole book at 6, 5 and 4 bits (design 2, all byte-exact, two runs
+sharing the GPU):
+
+| bits | total forward | vs PPMd | hash | feedback forward | back | decodes / block (max) | minutes |
+|---|---|---|---|---|---|---|---|
+| 6 | 31,819 B | -17.6% | 18,497 B | 2,782 B | 73,350 B | 3.8 (11) | 40 |
+| 5 | 30,466 B | -21.1% | 15,414 B | 4,512 B | 88,514 B | 4.8 (12) | 55 |
+| 4 | **29,578 B** | **-23.4%** | 12,332 B | 6,707 B | 108,816 B | 5.8 (13) | 79 |
+
+False "right"s: 5 at 5 bits (3.2 expected from 13,010 wrong guesses at 12
+check bits) and 6 at 4 bits (5.4 expected from 21,944). The tag caught each
+one, and its block was redone with 32 check bits, so the output stays exact.
+At 4 bits, the 29.6 KB forward is about 5 KB above the floor of ~24 KB (the
+model's own cost of the words plus the side channel).
+
+**Fewer hash bits keep paying, down to about 4** (design 2, the 40 KB slice,
+all byte-exact):
+
+| bits | hash | feedback forward | total forward | back | decodes / block | minutes |
+|---|---|---|---|---|---|---|
+| 6 | 5,090 B | 697 B | 8,570 B | 19,400 B | 3.6 | 11 |
+| 5 | 4,242 B | 1,171 B | 8,197 B | 23,418 B | 4.5 | 15 |
+| 4 | 3,394 B | 1,790 B | 7,968 B | 29,143 B | 5.5 | 21 |
+| 3 | 2,545 B | 2,579 B | **7,909 B** | 37,430 B | 6.5 | 33 |
+
+Each bit fewer saves 848 B of hash; the feedback grows by 474 B, then 619 B,
+then 789 B. So the curve is flat at 3-4 bits (3 bits is only 0.7% better
+than 4). Below that, the extra round trips, back bits and time cost more than
+the bytes saved. The receiver slows down as buckets grow (3 bits: ~5,800
+words per bucket).
+
+### Where the forward bits go (Alice, 6 bits, design 2 on paper)
+
+| part | bytes | share |
+|---|---|---|
+| hash, 6 bits x 24,663 words | 18,497 | 57% |
+| side channel (layer A + names + spelling + layout) | 10,539 | 33% |
+| feedback (mask + corrections) | 3,134 | 10% |
+
+Layer A alone is 7,584 B. Of that, 4,348 B is punctuation, at 4.2 bits per
+mark (8,306 marks); the model codes the same marks at about 2.6 bits.
+Capitalized words cost 4.0 bits each (950 B) and lowercase words 0.5 bits
+(1,474 B). The floor for this model is its own cost of the words (13.7 KB for
+the hashed ones) plus the side channel: about 24 KB. Below 6 bits the hash
+keeps shrinking (4 bits: 12.3 KB) while the mask and corrections grow. That
+is not measured yet, and the receiver slows down as buckets grow (n=6:
+~730 words per bucket, 41 ms per word).
+
+### Open decisions (for the user)
+
+1. **Does the back channel count?** Design 2 sends 2.3-3.7x as many bits
+   back as forward. If only the weak sender's uplink matters (cheap
+   downlink to the sender), design 2 is the method and the headline is
+   -23% vs PPMd. If back bits cost as much as forward bits, it loses badly
+   (29.6 + 108.8 KB). Design 1 needs fewer back bits (5.1 against 19.4 KB on
+   the slice), but more forward bits and more round trips.
+2. **Which bits setting is the headline**: 4 bits (smallest forward, 5.8
+   decodes per block, 79 minutes for Alice) or 5 (1.3 points worse, faster).
+3. **Commit** the day-2 code (`feedback.py`, `feedback_estimate.py`, names
+   every time) and results. Nothing is committed since 566b4c5.
+4. **Day 3**: book1 with design 2 would take about 5-7 hours at 4-5 bits (5x
+   Alice), so an overnight run. Larger models (SmolLM2-360M, Qwen2.5-0.5B)
+   cut errors, so feedback, but each word costs more time.
+
+Ways to shrink design 2's back channel (parked, estimated only roughly):
+- Skip the check on words with a large margin: the receiver treats them as
+  right, and the block tag catches the rare miss. Most words have a large
+  margin, so this could cut the check bits by more than half.
+- Use 8 check bits instead of 12. False "right"s go up 16x (to about 86 on
+  Alice at 4 bits), each costing a redone block, but the check bits drop
+  by a third.
+
+## Why it can work
 
 ## Why it can work
 

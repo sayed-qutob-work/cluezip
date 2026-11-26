@@ -1,0 +1,66 @@
+{
+ "text": "data/canterbury/alice29.txt",
+ "name": "alice29",
+ "bytes": 152089,
+ "words": 26687,
+ "names": "all",
+ "model": "HuggingFaceTB/SmolLM2-135M",
+ "params": 134515008,
+ "ctx": [
+  512,
+  1024
+ ],
+ "side_bits": {
+  "hdr": 45,
+  "A": 60670,
+  "names": 12432,
+  "oov": 4787,
+  "C": 6379
+ },
+ "classic_bits": {
+  "gzip -9": 433360,
+  "bzip2 -9": 345616,
+  "xz -9e": 388224,
+  "PPMd var.I (best order, 8)": 309016
+ },
+ "runs": {
+  "5": {
+   "protocol": "mask",
+   "n": 5,
+   "beam": 4,
+   "block": 32,
+   "tag_bits": 24,
+   "guess_check_bits": 12,
+   "blocks": 834,
+   "hashed": 24663,
+   "hash_bits": 123315,
+   "mask_bits": 26865,
+   "flag_bits": 2611,
+   "answer_bits": 6623,
+   "back_bits": 708114,
+   "back_class_bits": 155066,
+   "wrong_marks": 13010,
+   "rounds": {
+    "0": 26,
+    "1": 57,
+    "2": 163,
+    "3": 180,
+    "4": 143,
+    "5": 99,
+    "6": 71,
+    "7": 49,
+    "8": 22,
+    "9": 12,
+    "10": 9,
+    "11": 3
+   },
+   "decodes": 4000,
+   "false_right_words": 5,
+   "false_right_blocks": 5,
+   "false_accept_words": 0,
+   "exact": true,
+   "seconds": 3319.7,
+   "forward_bits": 243727
+  }
+ }
+}

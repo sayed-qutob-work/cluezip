@@ -16,8 +16,17 @@ root = sys.argv[1] if len(sys.argv) > 1 else "results/v1"
 B = lambda bits: f"{bits / 8:,.0f} B"
 
 
+def names(r):
+    """None, "first" or "all" (older runs stored True for "first")."""
+    v = r.get("names")
+    return "first" if v is True else v or None
+
+
+NAMES = {None: "", "first": " + names in full, first time", "all": " + names always in full"}
+
+
 def label(r):
-    return r["model"].split("/")[-1] + (" + names in full" if r.get("names") else "")
+    return r["model"].split("/")[-1] + NAMES[names(r)]
 
 
 def bpb(bits, r):
@@ -30,7 +39,7 @@ for book in sorted(os.listdir(root)):
     by_model = {}
     for f in sorted(glob.glob(f"{root}/{book}/*.json")):
         r = json.load(open(f))
-        key = (r["model"], r.get("names", False))
+        key = (r["model"], names(r))
         m = by_model.get(key)
         if m is None:
             by_model[key] = r
@@ -38,7 +47,7 @@ for book in sorted(os.listdir(root)):
             main, extra = (r, m) if "per_n" in r else (m, r)
             main.setdefault("beam", {}).update(extra.get("beam", {}))
             by_model[key] = main
-    runs = sorted(by_model.values(), key=lambda r: (r["params"], r.get("names", False)))
+    runs = sorted(by_model.values(), key=lambda r: (r["params"], list(NAMES).index(names(r))))
     if not runs:
         continue
     r0 = runs[0]

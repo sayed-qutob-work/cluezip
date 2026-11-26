@@ -16,6 +16,10 @@ for long-text compression. Read `NOTES.md` first: the idea, prior art
   C and the arithmetic coder; `python -I textcodec.py --dict ... FILE` checks
   round trips), `lm.py` the receiver's model, `wordhash.py` runs one model on
   one file into `results/v1/<book>/<model>.json`, `report.py` prints the tables.
+- From day 2 (step 2): `feedback.py` simulates the feedback protocol on a
+  whole file into `results/v2/<book>/` (`--protocol mask`, the default, or
+  `ask`; `--measure` logs every word's margin without feedback), and
+  `feedback_estimate.py` prices the ask protocol on paper from a measure pass.
 - Don't publish the repo or results anywhere without the user's OK.
   GitHub: `sayed-qutob-work/cluezip`, private until the user says to push and
   make it public. Commits use the GitHub noreply email (set in .git/config);
