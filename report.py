@@ -16,23 +16,29 @@ root = sys.argv[1] if len(sys.argv) > 1 else "results/v1"
 B = lambda bits: f"{bits / 8:,.0f} B"
 
 
+def label(r):
+    return r["model"].split("/")[-1] + (" + names in full" if r.get("names") else "")
+
+
 def bpb(bits, r):
     return f"{bits / r['bytes']:.3f}"
 
 
 for book in sorted(os.listdir(root)):
     # One entry per model: beam-only runs (--no-forced) merge into the main one.
+    # Runs with --names (names sent in full) are kept apart from plain ones.
     by_model = {}
     for f in sorted(glob.glob(f"{root}/{book}/*.json")):
         r = json.load(open(f))
-        m = by_model.get(r["model"])
+        key = (r["model"], r.get("names", False))
+        m = by_model.get(key)
         if m is None:
-            by_model[r["model"]] = r
+            by_model[key] = r
         else:
             main, extra = (r, m) if "per_n" in r else (m, r)
             main.setdefault("beam", {}).update(extra.get("beam", {}))
-            by_model[r["model"]] = main
-    runs = sorted(by_model.values(), key=lambda r: r["params"])
+            by_model[key] = main
+    runs = sorted(by_model.values(), key=lambda r: (r["params"], r.get("names", False)))
     if not runs:
         continue
     r0 = runs[0]
@@ -56,7 +62,7 @@ for book in sorted(os.listdir(root)):
         n, v = min(nm["frequency order"].items(), key=lambda kv: kv[1])
         print(f"| no model: hash + rank by word frequency (best n = {n}) | {B(v)} | {bpb(v, r0)} |")
     for r in runs:
-        m = r["model"].split("/")[-1]
+        m = label(r)
         if "per_n" in r:
             n, p = min(r["per_n"].items(), key=lambda kv: kv[1]["lossless_bits"])
             print(f"| {m}: hash + rank, sender runs the model (best n = {n}) "
@@ -79,7 +85,7 @@ for book in sorted(os.listdir(root)):
         print("| model | " + " | ".join(f"{n}" for n in ns) + " |")
         print("|---|" + "---|" * len(ns))
         for r in forced:
-            print(f"| {r['model'].split('/')[-1]} | "
+            print(f"| {label(r)} | "
                   + " | ".join(B(r["per_n"][str(n)]["lossless_bits"]) for n in ns) + " |")
         fo = r0["no_model"]["frequency order"]
         if fo:
@@ -88,7 +94,7 @@ for book in sorted(os.listdir(root)):
         print("| model | " + " | ".join(f"{n}" for n in ns) + " |")
         print("|---|" + "---|" * len(ns))
         for r in forced:
-            print(f"| {r['model'].split('/')[-1]} | "
+            print(f"| {label(r)} | "
                   + " | ".join(f"{r['per_n'][str(n)]['top1']:.1%}" for n in ns) + " |")
         print()
 
@@ -99,6 +105,6 @@ for book in sorted(os.listdir(root)):
         print("|---|---|---|---|---|---|---|")
         for r, n, b in sorted(beams, key=lambda t: (t[0]["params"], int(t[1]))):
             errs = ", ".join(f"{e} x{c}" for e, c in b["top_errors"][:6])
-            print(f"| {r['model'].split('/')[-1]} | {n} | {b['beam']} | {b['words']:,} "
+            print(f"| {label(r)} | {n} | {b['beam']} | {b['words']:,} "
                   f"| {b['accuracy']:.2%} | {b['seconds']:.0f} | {errs} |")
         print()

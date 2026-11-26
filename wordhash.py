@@ -50,15 +50,19 @@ def tz(x):
 
 
 class Book:
-    def __init__(self, path, dict_path, dict_size, nbytes=None):
+    def __init__(self, path, dict_path, dict_size, nbytes=None, names=False):
         self.name = os.path.basename(path).split(".")[0]
         self.data = open(path, "rb").read()[:nbytes]
         self.doc = tc.split(self.data)
         self.base = tc.Dictionary(tc.load_words(dict_path, dict_size))
-        self.A = tc.shapes(self.doc, self.base)
+        self.names = names
+        self.A = tc.shapes(self.doc, self.base, names)
         self.pos = tc.word_positions(self.A)
         self.words = [self.doc.toks[i].lower() for i in self.pos]
+        # oov: spelled out (and then added to the dictionary);
+        # full: not hashed at all (spelled, or a name sent as its index).
         self.oov = [self.A[i][1].endswith("*") for i in self.pos]
+        self.full = [self.A[i][1][-1] in "*!" for i in self.pos]
 
     def gap_case(self, i):
         gc, kind = self.A[i]
@@ -128,9 +132,10 @@ def teacher_forced(lm, bk, nmin, log_every=2000):
         s_true = sum(lps[:len(wid)])
         sym_lp += sum(lps[len(wid):])
         row = {"lp": round(s_true, 3)}
-        if bk.oov[k]:
-            V.add(w)
-            row["oov"] = 1
+        if bk.full[k]:
+            if bk.oov[k]:
+                V.add(w)
+            row["full"] = 1
         else:
             jt = V.idx[w]
             ht = V.h[jt]
@@ -143,7 +148,7 @@ def teacher_forced(lm, bk, nmin, log_every=2000):
                 row["b"] = sorted(hist.items())
         rows.append(row)
         if (k + 1) % log_every == 0:
-            r1 = sum(1 for r in rows if "oov" not in r and "b" not in r) / len(rows)
+            r1 = sum(1 for r in rows if "full" not in r and "b" not in r) / len(rows)
             print(f"  forced {k + 1}/{len(bk.pos)} words, {time.time() - t0:.0f}s, "
                   f"top-1 at {nmin} bits {r1:.1%}", flush=True)
     return rows, sym_lp, time.time() - t0
@@ -168,9 +173,10 @@ def beam_decode(lm, bk, n, beam, limit=None, log_every=2000):
         i = bk.pos[k]
         gap, case = bk.gap_case(i)
         fol = bk.follow_ids(lm, k)
-        if bk.oov[k]:
+        if bk.full[k]:                         # sent in full: every beam has it
             w = bk.words[k]
-            V.add(w)
+            if bk.oov[k]:
+                V.add(w)
             ids = lm.enc(gap + tc.apply_case(w, case)) + fol
             scores = [s + t for s, t in zip(scores, st.extend([ids] * len(scores)))]
             hist = [(V.idx[w], h) for h in hist]
@@ -232,7 +238,7 @@ def classic_bits(data):
 
 def side_costs(bk):
     """Layer sizes from a real round trip with the model-free index coder."""
-    blob, cost, _, _ = tc.encode(bk.data, bk.base, tc.plain_coder)
+    blob, cost, _, _ = tc.encode(bk.data, bk.base, tc.plain_coder, bk.names)
     assert tc.decode(blob, bk.base, tc.plain_coder) == bk.data, "round trip failed"
     return 8 * len(blob), {k: round(v) for k, v in cost.items()}
 
@@ -254,17 +260,23 @@ def main():
     ap.add_argument("--ctx-max", type=int, default=1024)
     ap.add_argument("--bytes", type=int, default=None, help="use only the first N bytes")
     ap.add_argument("--no-forced", action="store_true")
+    ap.add_argument("--names", action="store_true",
+                    help="send each name's first appearance in full (see textcodec.shapes)")
     ap.add_argument("--device", default="cuda")
+    ap.add_argument("--budget-mb", type=int, default=None,
+                    help="GPU memory for one batch of candidate scoring (default: 40%% of free, up to 1.2 GB)")
     ap.add_argument("--out", required=True)
     a = ap.parse_args()
 
-    bk = Book(a.text, a.dict, a.dict_size, a.bytes)
-    nw, noov = len(bk.words), sum(bk.oov)
+    bk = Book(a.text, a.dict, a.dict_size, a.bytes, a.names)
+    nw, noov, nfull = len(bk.words), sum(bk.oov), sum(bk.full)
     print(f"{bk.name}: {len(bk.data):,} B, {len(bk.A):,} tokens, {nw:,} words "
-          f"({noov} spelled out), model {a.model}", flush=True)
-    lm = LM(a.model, device=a.device, ctx_keep=a.ctx_keep, ctx_max=a.ctx_max)
+          f"({noov} spelled out, {nfull - noov} names sent in full), model {a.model}", flush=True)
+    lm = LM(a.model, device=a.device, ctx_keep=a.ctx_keep, ctx_max=a.ctx_max,
+            budget=a.budget_mb and a.budget_mb * 1e6)
     res = {"text": a.text, "name": bk.name, "bytes": len(bk.data), "tokens": len(bk.A),
-           "words": nw, "spelled": noov, "dict": len(bk.base.words),
+           "words": nw, "spelled": noov, "names": a.names, "sent_full": nfull,
+           "dict": len(bk.base.words),
            "model": a.model, "params": lm.params, "ctx": [lm.ctx_keep, lm.ctx_max],
            "nmin": a.nmin, "classic_bits": classic_bits(bk.data)}
 
@@ -285,13 +297,14 @@ def main():
         res["forced_seconds"] = round(secs, 1)
         res["lm_word_bits"] = round(-sum(r["lp"] for r in rows) / LN2)
         res["lm_symbol_bits"] = round(-sym_lp / LN2)
-        hashed = nw - noov
+        hashed = nw - nfull
         res["per_n"] = {}
         for n in ns:
-            top1 = sum(1 for r in rows if "oov" not in r and rank_at(r, n) == 1)
+            top1 = sum(1 for r in rows if "full" not in r and rank_at(r, n) == 1)
             coder = tc.HashCoder(n, lambda k, i, w, cands, n=n: rank_at(rows[k], n) - 1)
-            bits, cost, _, _ = tc.encode(bk.data, bk.base, coder)
-            fbits, _, _, _ = tc.encode(bk.data, bk.base, tc.HashCoder(n, tc.freq_rank, tc.freq_pick))
+            bits, cost, _, _ = tc.encode(bk.data, bk.base, coder, bk.names)
+            fbits, _, _, _ = tc.encode(bk.data, bk.base,
+                                       tc.HashCoder(n, tc.freq_rank, tc.freq_pick), bk.names)
             res["no_model"]["frequency order"][n] = 8 * len(fbits)
             res["per_n"][n] = {"top1": top1 / hashed, "lossless_bits": 8 * len(bits),
                                "hash_bits": round(cost["hash"]), "rank_bits": round(cost["rank"])}
@@ -304,15 +317,17 @@ def main():
     for n in [int(x) for x in a.beam_ns.split(",") if x]:
         dec, secs = beam_decode(lm, bk, n, a.beam, a.beam_words)
         K = len(dec)
-        pairs = [(d, t) for d, t, o in zip(dec, bk.words, bk.oov) if not o]
+        pairs = [(d, t) for d, t, f in zip(dec, bk.words, bk.full) if not f]
         ok = sum(d == t for d, t in pairs)
         errs = Counter(f"{t}->{d}" for d, t in pairs if d != t)
+        wrong = [[k, d] for k, (d, t) in enumerate(zip(dec, bk.words)) if d != t]
         side = sum(res["side_bits"].values())
         res["beam"][n] = {
             "words": K, "beam": a.beam, "hashed": len(pairs), "right": ok,
             "accuracy": ok / max(1, len(pairs)), "seconds": round(secs, 1),
-            "size_bits": side + n * sum(1 for o in bk.oov[:K] if not o) if K == nw else None,
+            "size_bits": side + n * sum(1 for f in bk.full[:K] if not f) if K == nw else None,
             "top_errors": errs.most_common(40),
+            "errors_at": wrong,
             "sample": " ".join(d if d == t else f"[{d}|{t}]" for d, t in zip(dec[:200], bk.words)),
         }
         print(f"  beam n={n}: {ok}/{len(pairs)} = {ok / max(1, len(pairs)):.2%} right, {secs:.0f}s; "

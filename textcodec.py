@@ -337,37 +337,61 @@ class Dictionary:
 
 # ------------------------------------------------------------ layer A ----
 
-def shapes(doc, dic):
-    """The layer-A symbol of every token: (gap class, kind)."""
-    known, out = set(), []
-    for g, t in zip(doc.gaps, doc.toks):
+def starts_sentence(doc, i):
+    """True if token i would be capitalized anyway: the start of the text,
+    of a paragraph, of a quote or bracket, or after . ! ? or :."""
+    if i == 0 or "\n\n" in doc.gaps[i]:
+        return True
+    prev = doc.toks[i - 1]
+    if prev in "`\"([":
+        return True
+    j = i - 1
+    while j >= 0 and doc.toks[j] in "'\")]":      # closing quotes after the stop
+        j -= 1
+    return j < 0 or doc.toks[j] in ".!?:"
+
+
+def shapes(doc, dic, names=False):
+    """The layer-A symbol of every token: (gap class, kind).
+    A word's kind is its case plus '*' (not in the dictionary: spelled out)
+    or, with names=True, '!' (sent in full as its dictionary index: the
+    first time a Capitalized word appears where a sentence doesn't start,
+    which is usually a name). Other words are hashed."""
+    known, named, out = set(), set(), []
+    for i, (g, t) in enumerate(zip(doc.gaps, doc.toks)):
         if is_word(t):
             w = t.lower()
-            oov = w not in dic and w not in known
-            if oov:
+            case = word_case(t)
+            mark = ""
+            if w not in dic and w not in known:
                 known.add(w)
-            kind = word_case(t) + ("*" if oov else "")
+                mark = "*"
+            elif (names and case == "c" and w in dic and w not in named
+                  and not starts_sentence(doc, i)):
+                named.add(w)
+                mark = "!"
+            kind = case + mark
         else:
             kind = "=" + t
         out.append((gap_class(g), kind))
     return out
 
 
-WORD_KINDS = ["l", "c", "u", "m", "l*", "c*", "u*", "m*"]
+WORD_KINDS = ["l", "c", "u", "m", "l*", "c*", "u*", "m*", "l!", "c!", "u!", "m!"]
 
 
 def raw_shape(ac, sym, tag):
     gc = "nsp"[ac.uniform(None if ac.decoding else "nsp".index(sym[0]), 3, tag)]
     kind = None if ac.decoding else sym[1]
     if ac.decoding:
-        typ = ac.uniform(None, 10, tag)
+        typ = ac.uniform(None, 14, tag)
     else:
-        typ = (WORD_KINDS.index(kind) if kind[0] != "=" else 8 if len(kind) == 2 else 9)
-        ac.uniform(typ, 10, tag)
-    if typ < 8:
+        typ = (WORD_KINDS.index(kind) if kind[0] != "=" else 12 if len(kind) == 2 else 13)
+        ac.uniform(typ, 14, tag)
+    if typ < 12:
         return gc, WORD_KINDS[typ]
     text = None if ac.decoding else kind[1:]
-    L = 1 if typ == 8 else code_gamma(ac, None if text is None else len(text), tag)
+    L = 1 if typ == 12 else code_gamma(ac, None if text is None else len(text), tag)
     chars = [chr(code_bits(ac, None if text is None else ord(text[k]), 8, tag))
              for k in range(L)]
     return gc, "=" + "".join(chars)
@@ -424,15 +448,18 @@ class Speller:
 
 
 def code_words(ac, A, dic, fn, words=None):
-    """Layer W. OOV words are spelled and added to `dic`; every other word
-    goes to fn(ac, k, i, word, dic) -> word (word is None when decoding),
-    where k counts words and i is the token index."""
+    """Layer W. OOV words are spelled and added to `dic`; words marked '!'
+    are sent as their dictionary index; every other word goes to
+    fn(ac, k, i, word, dic) -> word (word is None when decoding), where k
+    counts words and i is the token index."""
     sp, out = Speller(), []
     for k, i in enumerate(word_positions(A)):
         w = None if ac.decoding else words[k]
         if A[i][1].endswith("*"):
             w = sp.code(ac, w)
             dic.add(w)
+        elif A[i][1].endswith("!"):
+            w = dic.words[ac.uniform(None if w is None else dic.rank[w], len(dic.words), "names")]
         else:
             w = fn(ac, k, i, w, dic)
         out.append(w)
@@ -573,12 +600,12 @@ def code_header(ac, doc=None):
     return bool(crlf), width, N
 
 
-def encode(data, dic, coder):
+def encode(data, dic, coder, names=False):
     """Returns (bytes, cost per layer in bits, doc, A)."""
     doc = split(data)
     ac = Encoder()
     code_header(ac, doc)
-    A = shapes(doc, dic)
+    A = shapes(doc, dic, names)
     code_shapes(ac, A, len(A))
     words = [doc.toks[i].lower() for i in word_positions(A)]
     code_words(ac, A, dic.copy(), coder, words)
@@ -605,6 +632,8 @@ def main():
     ap.add_argument("--dict", required=True)
     ap.add_argument("--dict-size", type=int, default=50000)
     ap.add_argument("--ns", default="8,10,12")
+    ap.add_argument("--names", action="store_true",
+                    help="send each name's first appearance in full")
     a = ap.parse_args()
     base = Dictionary(load_words(a.dict, a.dict_size))
     for path in a.files:
@@ -615,7 +644,7 @@ def main():
             coders.append((f"{n} hash bits + rank, frequency order (no model)",
                            lambda n=n: HashCoder(n, freq_rank, freq_pick)))
         for label, make in coders:
-            blob, cost, doc, A = encode(data, base, make())
+            blob, cost, doc, A = encode(data, base, make(), a.names)
             back = decode(blob, base, make())
             assert back == data, f"round trip failed: {label}"
             nw = len(word_positions(A))

@@ -213,8 +213,123 @@ Hash-only sizes: 35,267 B at 8 bits (1.86 bits/byte), 41,904 B at 10 (2.20),
   Hatter (→gardener ×34, →defendant ×19), March (Hare) ×24, Gryphon ×23.
 - Batched beams: 4-12 min per beam setting on the whole book (was 31).
 
-Running overnight (`results/v1/queue.log`): SmolLM2 and Qwen on book1.
 `python -I report.py` prints every table from `results/v1/`.
+
+### book1, the whole book (overnight Nov 25-26)
+
+Calgary book1 (768,771 B, 138,685 words), beam 4, 10 bits, one run per model
+(`results/v1/book1/`):
+
+| method | size | bits/byte |
+|---|---|---|
+| gzip -9 / bzip2 -9 / xz -9e | 312,486 / 232,598 / 261,376 B | 3.25 / 2.42 / 2.72 |
+| PPMd var. I, order 6 (best classic) | 209,456 B | 2.18 |
+| no model at all: hash 7 bits + rank by word frequency | 248,380 B | 2.59 |
+| hash only, 10 bits, lossy (SmolLM2 91.85%, Qwen 92.01% of words right) | 218,029 B | 2.27 |
+| hash + rank, sender runs the model, 4 bits: SmolLM2 / Qwen | 172,715 / 172,093 B | 1.80 / 1.79 |
+| LM at both ends: SmolLM2 / Qwen | 125,285 / 122,341 B | 1.30 / 1.27 |
+| ts_zip, published (RWKV 169M) | 137,477 B | 1.43 |
+
+- **Much harder than Alice for the hash-only receiver**: 8.1% of words wrong
+  at 10 bits (Alice: 2.3%). The top pick given the true text so far is also
+  worse: 91.7% right at 10 bits (Alice 97.0%), 84.9% at 8, 96.1% at 12.
+- **The main characters' names lead the errors.** Hardy's names are ordinary
+  dictionary words (oak, troy, gabriel, bathsheba is in the subtitle list
+  too), so they are hashed. The receiver settles on a wrong name early and
+  then copies its own mistake: Oak→Tanner ×181 (→Melanie, →Melton ×74 each),
+  Bathsheba→Libby ×174 (→Stephens ×120, →Williamson ×102), Boldwood→Johnny
+  ×129 (→Walker ×127), Gabriel→Sal ×115, Troy→Julie ×111, Liddy→Joyce ×96.
+  Places and titles too: Weatherbury, Casterbridge, Farmer, Shepherd. Qwen
+  makes the same kind of error (Boldwood→Walker ×226).
+- But the top 40 confusions are only 2,139 of the 11,077 errors (19%); the
+  rest is spread thin (dialect like 'ee, rare and old words), so names alone
+  can't fix book1.
+- A 4x bigger model again buys little: Qwen is +0.16 points at 10 bits and
+  0.4% smaller lossless.
+- Hash-only at 10 bits is 4% larger than PPMd here (Alice: 8.5%). The side
+  channel is 48.2 KB of the 218 KB (22%); 10.9 KB of it is spelling the 2,813
+  words the subtitle dictionary lacks.
+- Contamination: both models beat ts_zip at both ends here too, but by less
+  (SmolLM2 9% smaller than ts_zip on book1, 19% on Alice). That fits Alice
+  being more memorized.
+- Time: SmolLM2 2 h 06 min (forced pass 65 min, beam 60 min; it shared the GPU
+  with the Alice names runs for its first hour), Qwen 1 h 46 min.
+
+### Names sent in full (the user's idea, tested Nov 25 late)
+
+The idea: words a model can't guess, like names, go in full instead of
+hashed, marked by a flag. As built (`--names`): layer A gets a third word
+mark, "sent in full" (next to hashed and spelled), coded adaptively, so the
+flag costs ~0.03 bits/word instead of a fixed bit (a fixed bit would be
+3.3 KB on Alice). The sender's rule needs no model: the **first** appearance
+of a Capitalized dictionary word that doesn't start a sentence, quote or
+bracket goes as its dictionary index (~15.5 bits). On Alice that's 185 words
+(Queen, Hatter, Gryphon, Dodo, Mock Turtle, ...). Later appearances are hashed
+as usual; the bet is that the model copies the name from its context.
+
+Whole alice29, SmolLM2-135M, same decoder for both (batched, fp16):
+
+| bits | run | size | wrong words | wrong on later appearances of those names |
+|---|---|---|---|---|
+| 10 | plain | 41,907 B | 633 | 115 |
+| 10 | names in full | 42,118 B (+211 B) | 536 (-15%) | 87 (-24%) |
+| 8 | plain | 35,270 B | 1,747 | 332 |
+| 8 | names in full | 35,527 B (+257 B) | 1,528 (-13%) | 233 (-30%) |
+
+- It works, and it's cheap: -13 to -15% errors for +0.5 to 0.7% size. The
+  repeated name errors mostly go away (8 bits: Hatter 56 fewer, March Hare
+  25, Gryphon 23, Dodo 13, Dormouse 13).
+- Not every name gets copied. Bill (the lizard) is still wrong 16 times
+  (picked as "M"), Footman and Dinah too. Beam search is chaotic, so the
+  change also creates new errors elsewhere (10 bits: 198 fixed, 101 new).
+- The rest of the errors are things the rule can't see: the songs (beautiful,
+  soo, oop), lowercase roles (jury, executioner), rare words. That is what
+  the receiver's own "unsure" flags in step 2 are for.
+- Weak spot: verse capitalizes every line start (and Milton capitalizes
+  Heaven, God): on plrabn12 the rule costs 4 KB. A line-start check would fix it.
+
+**On book1 it barely helps** (whole book, SmolLM2-135M, 10 bits, overnight):
+
+| run | size | wrong words | right |
+|---|---|---|---|
+| plain | 218,029 B | 11,077 | 91.85% |
+| names in full (553 sent) | 218,718 B (+689 B) | 10,787 (-2.6%) | 92.03% |
+
+(The plain run is from the queue, which started before the names change, so
+the two decoders differ slightly: about ±0.1 point of the difference is noise.)
+Bathsheba is still wrong 459 times, Oak 328, Boldwood 325, Troy 258.
+
+The reason is the model's window (512-1,024 tokens, about 700-800 words).
+Later uses of the 553 names, grouped by how many words back the name last
+appeared correctly in the receiver's own text:
+
+| words since the name was last right | later uses | wrong |
+|---|---|---|
+| under 100 | 43,675 | 116 (0.3%) |
+| 100-400 | 13,760 | 130 (0.9%) |
+| 400-800 | 4,059 | 115 (2.8%) |
+| 800-3,000 | 4,302 | 466 (10.8%) |
+| over 3,000 | 3,555 | 1,531 (43.1%) |
+
+So the model copies a name well while it can see it. When a character comes
+back after a few chapters away, the name is outside the window. The model
+then guesses from the bucket (Oak→Tanner) and from there copies its own
+mistake. Alice is short and its names come back often, which would explain
+why the rule helped more there (not measured). Two zero-bit fixes (parked):
+- Keep the names sent in full as a fixed prefix of the window, a cast list
+  that is never cropped.
+- Have the receiver keep a list of every name seen so far and prefer a
+  bucket's candidate that is on the list.
+
+The rule also sends some non-names on book1: paragraph starts without a blank
+line (When, The, She) and markup letters (`<C i>`, `<P 51>`). That is harmless:
+each word is sent at most once, and all 553 cost 1,075 B.
+
+**The error margin, measured on the whole book**: the per-beam (old) and
+batched decoders differ by 18 errors in 26,548 words at 10 bits (615 vs 633,
+97.68% vs 97.62%), so whole-book beam accuracies carry about ±0.1 point of
+rounding noise. Re-running the same decoder gives exactly the same result
+(8 bits: 1,747 both times). The ±2% seen earlier was on 800 words at 7 bits.
 
 ### Findings
 
@@ -231,11 +346,18 @@ Running overnight (`results/v1/queue.log`): SmolLM2 and Qwen on book1.
   shrinking down to 4 bits (the lowest measured), heading to 0 bits = plain LM
   coding. The hash-only sender is the point of the project.
 - **Beam search at low n is chaotic**: fp16 rounding alone flipped 31 of 800
-  words at 7 bits (729 vs 711 right); at 10 bits nothing changed. Treat beam
-  accuracies at low n as about ±2%.
+  words at 7 bits (729 vs 711 right); at 10 bits nothing changed. Over a
+  whole book this averages out to about ±0.1 point (see "Names sent in full").
+- **The receiver remembers only its window.** On book1 a name is copied
+  right 99%+ of the time while it was last seen within 400 words, and wrong
+  43% of the time once it is more than 3,000 words back.
 
 ### Parked (not in the plan)
 
+- A memory for names beyond the window: a cast list pinned at the start of
+  the context, or a bonus for bucket candidates already seen as names (see
+  "On book1 it barely helps"). Costs no bits; most of book1's name errors
+  are words last seen more than 800 words back.
 - The receiver could predict layer A (case, punctuation) with its LM and ask
   for its mistakes; layer A is ~20% of the hash-only size on alice29.
 - book1's `+` line-break hyphens split words into fragments (314 of its
