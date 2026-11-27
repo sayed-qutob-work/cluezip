@@ -597,16 +597,27 @@ is not measured yet, and the receiver slows down as buckets grow (n=6:
 
 ### Open decisions (for the user)
 
-1. **Does the back channel count?** Design 2 sends 2.3-3.7x as many bits
-   back as forward. If only the weak sender's uplink matters (cheap
-   downlink to the sender), design 2 is the method and the headline is
-   -23% vs PPMd. If back bits cost as much as forward bits, it loses badly
-   (29.6 + 108.8 KB). Design 1 needs fewer back bits (5.1 against 19.4 KB on
-   the slice), but more forward bits and more round trips. On book1 the back
-   channel is 4.5x the forward bits at 4 bits (796 KB).
-2. **Which bits setting is the headline**: 4 bits (smallest forward, 5.8
-   decodes per block, 79 minutes for Alice) or 5 (2.3 points worse, faster).
-   On book1, 4 bits beats 5 by only 1.0 point and takes 18% longer.
+1. **Does the back channel count? Decided (Nov 27).** The headline stays the
+   sender's (forward) bits, as in distributed video coding, where a weak
+   encoder's decoder asks for more bits over a feedback channel. Every table
+   also shows the back bits, the round trips and the two-way total.
+   - The report states the limit plainly: if back bits cost as much as
+     forward bits, design 2 loses. Alice at 4 bits comes to 29.6 + 108.8 =
+     138 KB, against PPMd's 38.6 KB. On book1 the back channel is 4.5x the
+     forward bits (796 KB).
+   - The method suits links where the sender's transmission is the expensive
+     part. It doesn't suit links with a scarce downlink, such as LoRa, where
+     Samoilenko's version also lost.
+   - Design 1 needs fewer back bits (5.1 against 19.4 KB on the slice), but
+     more forward bits and more round trips.
+   - The two parked back-channel ideas (below) go in as future work.
+2. **Headline bits: 4. Decided (Nov 27).** It gives the fewest forward bits
+   on both books (Alice -23.4%, book1 -15.5% vs PPMd), so it matches the
+   metric.
+   - The report also shows the 3-6 bit curve. 5 bits is 1.0-2.3 points
+     worse, but 15-30% faster, with about 20% fewer back bits.
+   - The one chart plots forward bits against back bits, one point per bits
+     setting, with PPMd as a line.
 3. **Commit**: the day-2 code and the Alice results went in as 11ffe12. The
    book1 design-2 results, this section and the GPU memory fix went in with
    the next commit (Nov 27). Nothing is pushed.
