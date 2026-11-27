@@ -35,7 +35,12 @@ import zlib
 from collections import Counter
 
 import pyppmd
-import torch
+
+# The default CUDA allocator keeps freed blocks of every size cached: a run
+# held 3.4 GB for a 0.9 GB peak and starved the desktop. Expandable segments
+# keep it at about 1.2 GB with identical results. Set before torch loads.
+os.environ.setdefault("PYTORCH_CUDA_ALLOC_CONF", "expandable_segments:True")
+import torch                    # noqa: E402
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import textcodec as tc          # noqa: E402

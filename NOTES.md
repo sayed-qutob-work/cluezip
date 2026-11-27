@@ -536,6 +536,48 @@ than 4). Below that, the extra round trips, back bits and time cost more than
 the bytes saved. The receiver slows down as buckets grow (3 bits: ~5,800
 words per bucket).
 
+### book1 with design 2 (overnight Nov 26-27)
+
+Whole Calgary book1, SmolLM2-135M, names every time, beam 4, 32-word blocks,
+12 check bits (`results/v2/book1/`). Both runs are byte-exact.
+
+| method (book1, 768,771 B) | size | bits/byte |
+|---|---|---|
+| PPMd var. I, order 6 (best classic) | 209,456 B | 2.180 |
+| hash-only 10 bits, lossy (93.81% right), no feedback | 216,374 B | 2.252 |
+| hash-only 5 bits + feedback (design 2), lossless | 179,154 B | 1.864 |
+| **hash-only 4 bits + feedback (design 2), lossless** | **177,027 B** | **1.842** |
+| hash + rank, the sender runs the model, 4 bits (day 1, names not sent in full) | 172,715 B | 1.797 |
+| SmolLM2-135M at both ends | 125,285 B | 1.304 |
+
+| bits | total forward | vs PPMd | paper said | hash | feedback forward | back | decodes / block (max) | hours |
+|---|---|---|---|---|---|---|---|---|
+| 5 | 179,154 B | -14.5% | ~181 KB | 79,709 B | 42,489 B | 648,783 B | 7.1 (19) | 5.8 |
+| 4 | **177,027 B** | **-15.5%** | ~177 KB | 63,767 B | 56,303 B | 795,980 B | 8.1 (20) | 6.8 |
+
+- **The paper estimate held**: right on at 4 bits, and 2 KB better than paper
+  at 5 bits. Same reason as on Alice: in the protocol, every block starts
+  from the true text.
+- **Less gain than on Alice (-15.5% against -23.4%)**, because the model is
+  wrong more often here. At 4 bits the feedback costs 3.53 bits per hashed
+  word (Alice: 2.18): mask 36,116 B, extra hash bits 18,057 B, flags 2,131 B.
+  The side channel is 56,957 B (layer A 34,444, spellings 10,900, names
+  7,504, layout 4,103), 32% of the forward bits.
+- **4 bits is the end of the curve on book1.** Going from 5 to 4 saves only
+  2.1 KB (1.2%; Alice 2.9%). The hash shrinks by 15.9 KB, but the feedback
+  grows by 13.8 KB. 3 bits would likely lose here.
+- **A sender with no model now comes within 2.5% of day 1's sender that runs
+  the model** (172,715 B at 4 bits). That run didn't send names in full, so
+  the comparison is only roughly fair.
+- **False "right"s**: 26 at 5 bits (36 expected from 148,801 wrong guesses at
+  12 check bits) and 32 at 4 bits (53 expected from 216,500). The tag caught
+  every one. There were no false accepts.
+- **Back channel**: 3.6x the forward bits at 5 bits and 4.5x at 4 bits. Margin
+  classes are 138 KB and 169 KB of it. Only 9 blocks (5 bits) and 1 block
+  (4 bits) of the 4,334 were right on the first decode.
+- Time: 5.8 and 6.8 hours, two runs sharing the GPU (the 4-bit run had it
+  to itself for its last hour).
+
 ### Where the forward bits go (Alice, 6 bits, design 2 on paper)
 
 | part | bytes | share |
@@ -560,14 +602,26 @@ is not measured yet, and the receiver slows down as buckets grow (n=6:
    downlink to the sender), design 2 is the method and the headline is
    -23% vs PPMd. If back bits cost as much as forward bits, it loses badly
    (29.6 + 108.8 KB). Design 1 needs fewer back bits (5.1 against 19.4 KB on
-   the slice), but more forward bits and more round trips.
+   the slice), but more forward bits and more round trips. On book1 the back
+   channel is 4.5x the forward bits at 4 bits (796 KB).
 2. **Which bits setting is the headline**: 4 bits (smallest forward, 5.8
-   decodes per block, 79 minutes for Alice) or 5 (1.3 points worse, faster).
-3. **Commit** the day-2 code (`feedback.py`, `feedback_estimate.py`, names
-   every time) and results. Nothing is committed since 566b4c5.
-4. **Day 3**: book1 with design 2 would take about 5-7 hours at 4-5 bits (5x
-   Alice), so an overnight run. Larger models (SmolLM2-360M, Qwen2.5-0.5B)
-   cut errors, so feedback, but each word costs more time.
+   decodes per block, 79 minutes for Alice) or 5 (2.3 points worse, faster).
+   On book1, 4 bits beats 5 by only 1.0 point and takes 18% longer.
+3. **Commit**: the day-2 code and the Alice results went in as 11ffe12. The
+   book1 design-2 results, this section and the GPU memory fix went in with
+   the next commit (Nov 27). Nothing is pushed.
+4. **Day 3 (step 3, sweeps)**: book1 is done (above). Larger models
+   (SmolLM2-360M, Qwen2.5-0.5B) cut errors, and so the feedback, but each
+   word costs more time. Book1 already takes 6-7 hours at 4-5 bits with the
+   135M model, so model sweeps fit only on Alice or the 40 KB slice.
+   - GPU memory (Nov 27): `feedback.py` and `wordhash.py` now turn on
+     PyTorch's expandable segments. With them, a 135M run takes about
+     1.2 GB instead of 3.6 GB, with identical bits and speed. The old
+     default held 3.4 GB of cache for a 0.9 GB peak, and two runs filled the
+     8 GB card overnight.
+   - Two runs sharing the GPU each lose only about 5% speed, so 3-4 runs can
+     run in parallel overnight (add `--budget-mb 400` for 4). That makes
+     wider sweeps possible.
 
 Ways to shrink design 2's back channel (parked, estimated only roughly):
 - Skip the check on words with a large margin: the receiver treats them as
@@ -576,8 +630,6 @@ Ways to shrink design 2's back channel (parked, estimated only roughly):
 - Use 8 check bits instead of 12. False "right"s go up 16x (to about 86 on
   Alice at 4 bits), each costing a redone block, but the check bits drop
   by a third.
-
-## Why it can work
 
 ## Why it can work
 
