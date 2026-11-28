@@ -1,6 +1,6 @@
 # cluezip: notes
 
-(Working name during the sprint: wordhash-zip; the folder still has that name.)
+(Working name during the sprint: wordhash-zip.)
 
 Idea (2026-11-24): compress text by hashing each word into a few bits.
 The decoder hashes its whole dictionary ahead of time, so each hash gives a
@@ -641,6 +641,81 @@ Ways to shrink design 2's back channel (parked, estimated only roughly):
 - Use 8 check bits instead of 12. False "right"s go up 16x (to about 86 on
   Alice at 4 bits), each costing a redone block, but the check bits drop
   by a third.
+
+## Day 3 (Fri Nov 27 - Sat Nov 28): the model sweep
+
+Forced passes only (the true text so far, no beams), names not sent in full,
+one run per model (`results/v1/`, Nov 27).
+
+### Alice is memorized
+
+| receiver | params | LM at both ends | top pick right at 4 / 10 bits |
+|---|---|---|---|
+| GPT-2 | 124M | 22,136 B (1.16) | 70.5 / 95.9% |
+| SmolLM2-135M | 135M | 17,568 B (0.92) | 74.0 / 97.0% |
+| Qwen2.5-0.5B | 494M | 17,052 B (0.90) | 75.3 / 97.1% |
+| SmolLM2-360M | 362M | 15,403 B (0.81) | 78.4 / 97.9% |
+| Qwen2.5-1.5B | 1,544M | 13,281 B (0.70) | 82.4 / 98.4% |
+| SmolLM2-1.7B | 1,711M | 5,320 B (0.28) | 94.8 / 99.4% |
+
+SmolLM2-1.7B codes Alice at 0.28 bits/byte, a quarter of ts_zip's 1.14: it
+has largely memorized the book. So Alice can't rank receivers, and the sweep
+moved to book1.
+
+### book1, first 150,000 B
+
+The first 150 KB of book1 (26,916 words) keeps each forced pass to 8-20
+minutes. SmolLM2-1.7B was not run.
+
+| receiver | params | LM at both ends | vs 135M | top pick right at 4 / 10 bits |
+|---|---|---|---|---|
+| GPT-2 | 124M | 28,410 B (1.52) | +13.5% | 57.0 / 89.6% |
+| SmolLM2-135M | 135M | 25,038 B (1.34) | | 60.3 / 91.3% |
+| Qwen2.5-0.5B | 494M | 24,457 B (1.30) | -2.3% | 60.6 / 91.3% |
+| SmolLM2-360M | 362M | 23,326 B (1.24) | -6.8% | 63.2 / 92.5% |
+| Qwen2.5-1.5B | 1,544M | 21,888 B (1.17) | -12.6% | 65.2 / 93.2% |
+
+Qwen2.5-0.5B, with 3.7x the parameters, is no better than SmolLM2-135M at
+picking from a bucket.
+
+### Design 2 with a bigger receiver, on paper (Nov 28)
+
+`lab/model_estimate.py` (CPU, 9 s) prices design 2 from a forced pass alone.
+For each hashed word (names every time), it replays the protocol in the true
+context: the candidates the model ranks above the true word come up as
+guesses in random order, and from the second wrong guess on, each one adds a
+hash bit. The real protocol decodes a whole block at once, so a wrong word
+can spoil the next ones. The five real SmolLM2-135M runs make 0.91-1.27x the
+proxy's wrong guesses, more when the model is wrong more often. The script
+calibrates on them (factors interpolated between the two book1 runs) and
+applies the result to the other models. As a check, the 135M estimate on the
+slice is 3.61 feedback bits per hashed word, against 3.53 measured on the
+whole book.
+
+book1, first 150 KB, 4 bits, 32-word blocks. The side channel (12,198 B) and
+the hash (12,490 B) are the same for every receiver.
+
+| receiver | wrong guesses | feedback forward | total forward | vs 135M | back (approx.) |
+|---|---|---|---|---|---|
+| GPT-2 | 50,244 | 12,311 B | 36,999 B | +2.9% | 175 KB |
+| SmolLM2-135M | 43,878 | 11,261 B | 35,948 B | | 160 KB |
+| Qwen2.5-0.5B | 43,906 | 11,276 B | 35,964 B | +0.0% | 160 KB |
+| SmolLM2-360M | 38,293 | 10,208 B | 34,895 B | -2.9% | 146 KB |
+| Qwen2.5-1.5B | 34,603 | 9,467 B | 34,155 B | -5.0% | 136 KB |
+
+- **A bigger receiver buys little.** Qwen2.5-1.5B, 11x the parameters, cuts
+  the feedback by 16% but the total by only 5%. A sender with no model fixes
+  the hash (35% of the forward bits) and the side channel (34%). The
+  receiver's model can only shrink the feedback (31%).
+- It cuts the back channel a little more: -9% (360M) and -15% (1.5B), since
+  there are fewer wrong guesses to check.
+- At 5 bits the gaps are smaller: -2.0% (360M), -3.0% (1.5B).
+- PPMd does worse on a 150 KB slice (2.47 bits/byte, against 2.18 on the
+  whole book), so the slice flatters every receiver against PPMd (135M:
+  -22.5% here, -15.5% on the whole book). Compare the rows with each other.
+- Limits: one calibration for every model (a better model may spoil fewer
+  neighbours, which would lower its factor). Speed is not estimated, and
+  bigger models are slower per word. Not confirmed on the GPU.
 
 ## Why it can work
 

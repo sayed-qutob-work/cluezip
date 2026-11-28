@@ -1,4 +1,4 @@
-# cluezip (folder and working name: wordhash-zip)
+# cluezip (working name during the sprint: wordhash-zip)
 
 Research sprint: a hash-only sender (no model) and a language-model receiver
 for long-text compression. Read `NOTES.md` first: the idea, prior art

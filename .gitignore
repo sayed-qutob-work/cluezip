@@ -11,3 +11,6 @@ data/
 # Large raw data (bits_table.py) and smoke tests.
 results/bits_*.json
 results/smoke.json
+
+# Editor settings (Obsidian).
+.obsidian/
