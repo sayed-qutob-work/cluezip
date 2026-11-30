@@ -20,7 +20,9 @@ for long-text compression. Read `NOTES.md` first: the idea, prior art
   whole file into `results/v2/<book>/` (`--protocol mask`, the default, or
   `ask`; `--measure` logs every word's margin without feedback), and
   `feedback_estimate.py` prices the ask protocol on paper from a measure pass.
-- Don't publish the repo or results anywhere without the user's OK.
-  GitHub: `sayed-qutob-work/cluezip`, private until the user says to push and
-  make it public. Commits use the GitHub noreply email (set in .git/config);
+- Day 4 (write-up): `README.md`, `REPORT.md`, and `chart.py`, which draws
+  `results/forward-back.svg` from `results/v2/`. `lab/model_estimate.py`
+  prices design 2 for any receiver from its forced pass.
+- GitHub: `sayed-qutob-work/cluezip`, public since 2026-12-01 (the user's OK);
+  ask before publishing results anywhere else. Commits use the GitHub noreply email (set in .git/config);
   keep personal emails, local paths and logs out of the repo.

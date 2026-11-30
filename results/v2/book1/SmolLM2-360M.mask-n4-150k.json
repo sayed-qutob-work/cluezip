@@ -1,0 +1,69 @@
+{
+ "text": "data/calgary/book1",
+ "name": "book1",
+ "bytes": 150000,
+ "words": 26916,
+ "names": "all",
+ "model": "HuggingFaceTB/SmolLM2-360M",
+ "params": 361821120,
+ "ctx": [
+  512,
+  1024
+ ],
+ "side_bits": {
+  "hdr": 45,
+  "A": 57256,
+  "oov": 23105,
+  "names": 9540,
+  "C": 7635
+ },
+ "classic_bits": {
+  "gzip -9": 496672,
+  "bzip2 -9": 409808,
+  "xz -9e": 451808,
+  "PPMd var.I (best order, 6)": 371064
+ },
+ "runs": {
+  "4": {
+   "protocol": "mask",
+   "n": 4,
+   "beam": 4,
+   "block": 32,
+   "tag_bits": 24,
+   "guess_check_bits": 12,
+   "blocks": 842,
+   "hashed": 24980,
+   "hash_bits": 99920,
+   "mask_bits": 55264,
+   "flag_bits": 3304,
+   "answer_bits": 26417,
+   "back_bits": 1212985,
+   "back_class_bits": 259277,
+   "wrong_marks": 40290,
+   "rounds": {
+    "1": 4,
+    "2": 7,
+    "3": 25,
+    "4": 59,
+    "5": 118,
+    "6": 164,
+    "7": 142,
+    "8": 146,
+    "9": 93,
+    "10": 48,
+    "11": 24,
+    "12": 7,
+    "13": 1,
+    "14": 3,
+    "15": 1
+   },
+   "decodes": 6642,
+   "false_right_words": 9,
+   "false_right_blocks": 9,
+   "false_accept_words": 0,
+   "exact": true,
+   "seconds": 7316.1,
+   "forward_bits": 282486
+  }
+ }
+}

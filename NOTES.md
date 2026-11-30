@@ -717,6 +717,58 @@ the hash (12,490 B) are the same for every receiver.
   neighbours, which would lower its factor). Speed is not estimated, and
   bigger models are slower per word. Not confirmed on the GPU.
 
+### From the Nov 27 session, reported in chat only (audit, Nov 28)
+
+- **An earlier estimate agrees.** On Nov 27 a first paper estimate (its
+  script wasn't saved) put book1's feedback vs SmolLM2-135M at +11% (GPT-2),
+  -9% (360M), 0% (Qwen 0.5B) and -14% (Qwen 1.5B). `lab/model_estimate.py`
+  gives +9%, -9%, 0% and -16%. Its Alice numbers (sender's total at 4 bits,
+  135M measured at 29.6 KB): GPT-2 ~30.7 KB, Qwen 0.5B ~29.4, 360M ~28.4,
+  Qwen 1.5B ~27.4, SmolLM2-1.7B ~24.6 (-36% vs PPMd, from memorization).
+- **Forced-pass times on Alice**: GPT-2 272 s, SmolLM2-360M 666 s, Qwen
+  0.5B 621 s, Qwen 1.5B 959 s, SmolLM2-1.7B 913 s. The 135M pass (733 s) is
+  from Nov 25, on older code, so the bigger models cost about 1.3x per pass,
+  not more.
+- **Peak GPU memory, forced pass**: 360M 1.5 GB, Qwen 1.5B 3.8 GB, SmolLM2-1.7B
+  4.5 GB. A 4-beam protocol run with the 1.7B would need about 6 GB, which
+  the card can't hold next to the desktop. Qwen 1.5B keeps less per token in
+  context and should fit in about 4 GB.
+- **Planned that day, never run**: SmolLM2-1.7B on book1's first 150 KB
+  (the memorization check: near 1.1-1.2 bits/byte would mean real modeling),
+  and a full design-2 run on all of book1 with Qwen 1.5B (6-9 hours).
+
+## Day 4 (Sat Nov 28): write-up
+
+- `README.md` rewritten around the lossless results (it was still day 1's),
+  `REPORT.md` is the short report framed as a follow-up to Samoilenko 2026,
+  and `chart.py` draws the one chart (`results/forward-back.svg`: forward
+  bits against back bits, one point per hash size, PPMd as a dashed line per
+  book; it follows the viewer's light or dark setting).
+- Measured check of the receiver-size estimate: design 2 at 4 bits on
+  book1's first 150,000 B, SmolLM2-135M and SmolLM2-360M side by side
+  (`results/v2/book1/*.mask-n4-150k.json`, 120 and 122 min sharing the GPU).
+  Both byte-exact.
+
+  | | SmolLM2-135M | SmolLM2-360M | 360M vs 135M | estimate (360M vs 135M) |
+  |---|---|---|---|---|
+  | Sender's bits | 36,011 B (1.921) | 35,311 B (1.883) | -1.9% | 34,895 B (-2.9%) |
+  | Feedback (mask, flags, extra hash bits) | 11,324 B | 10,623 B | -6.2% | 10,208 B (-9.4%) |
+  | Wrong guesses | 43,888 | 40,290 | -8.2% | |
+  | Sent back | 158,385 B (4.40x) | 151,623 B (4.29x) | -4.3% | ~146 KB (-8.7%) |
+  | Decodes per block | 8.19 | 7.89 | -3.7% | |
+  | False "right"s (expected W/4096) | 4 (10.7) | 9 (9.8) | | |
+
+  Side channel 12,198 B and hash 12,490 B, the same for both. PPMd on the
+  slice is 46,383 B, so both beat it by 22-24% (more than the whole book's
+  15.5%: PPMd improves with more text, and the slice is the start).
+  The estimate got the 135M right (35,948 B predicted, 36,011 B measured,
+  +0.2%, so the slice transfers from the whole-book calibration), but it
+  overstated the larger receiver's gain: -2.9% predicted, -1.9% measured; the
+  feedback fell 6% instead of 9%. The mask fell less than the wrong guesses
+  (-4.3% against -8.2%) because the mask entropy per check rises as the
+  wrong share falls. Read the Qwen2.5-1.5B estimate (-5.0%) as an upper
+  bound; scaled the same way it is about -3%.
+
 ## Why it can work
 
 - n-bit hash, vocabulary V: about V / 2^n words per bucket
